@@ -1,0 +1,26 @@
+# Local secrets
+.env
+backend/.env
+
+# Build artifacts
+frontend/build/
+backend/obe-backend.exe
+backend/obe-backend.exe~
+backend/app
+
+# Local caches and tool state
+frontend/.dart_tool/
+frontend/.appdata/
+frontend/.localappdata/
+frontend/.vercel/
+backend/.gocache/
+
+# Local/generated files
+backend/uploads/
+backend/*.pdf
+
+# IDE/OS
+.idea/
+*.iml
+.DS_Store
+Thumbs.db

@@ -1,0 +1,37 @@
+services:
+  - type: web
+    name: obe-backend
+    runtime: go
+    rootDir: backend
+    buildCommand: go build -tags netgo -ldflags "-s -w" -o app .
+    startCommand: ./app
+    healthCheckPath: /ping
+    envVars:
+      - key: GIN_MODE
+        value: release
+      - key: DB_SSLMODE
+        value: require
+      - key: JWT_SECRET
+        generateValue: true
+      - key: SEED_ADMIN_PASSWORD
+        generateValue: true
+      - key: SEED_TEST_PASSWORD
+        generateValue: true
+      - key: AI_ALLOW_FALLBACK
+        value: "false"
+      - key: GEMINI_MODEL
+        value: gemini-flash-latest
+      - key: ALLOWED_ORIGIN
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: DB_HOST
+        sync: false
+      - key: DB_PORT
+        sync: false
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: DB_NAME
+        sync: false
