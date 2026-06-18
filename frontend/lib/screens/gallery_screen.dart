@@ -226,7 +226,7 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen> {
             height: 52,
             child: FilledButton.icon(
               onPressed: () => context.go('/generate'),
-              icon: const Icon(Icons.auto_awesome),
+              icon: const Icon(Icons.description_outlined),
               label: const Text('Create Paper'),
             ),
           ),

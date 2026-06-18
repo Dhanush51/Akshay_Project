@@ -1,137 +1,120 @@
 # Deployment Guide
 
-This project deploys as two services:
+Two services:
 
-- Frontend: Flutter web static app on Vercel.
-- Backend: Go/Gin API on Render with PostgreSQL.
+- **Backend:** Go/Gin API on Render, deployed as a **Docker** image (the image
+  bundles Chromium for Kannada/Hindi PDF rendering) with PostgreSQL.
+- **Frontend:** Flutter web static app on Vercel.
 
-## 1. Prepare The Repository
+There is **no AI provider** to configure — question generation is deterministic.
 
-Push the project to GitHub with this structure:
+## 1. Repository structure
 
 ```text
 Akshay_Project/
-  backend/
+  backend/            # includes Dockerfile
   frontend/
   render.yaml
   DEPLOYMENT.md
 ```
 
-Do not commit `backend/.env`, local executables, `frontend/build`, uploads, or PDFs.
+Do not commit `backend/.env`, local databases (`*.db`), `frontend/build`, or PDFs.
 
-## 2. Deploy The Backend To Render
+## 2. Deploy the backend to Render (Docker)
 
 1. Create a PostgreSQL database on Render.
-2. Create a new Web Service from the GitHub repo.
-3. Set the service root directory to `backend`.
-4. Use:
+2. Create a **Web Service** from the GitHub repo. `render.yaml` already sets:
+   - `runtime: docker`, `rootDir: backend`, `dockerfilePath: ./Dockerfile`
+   - health check `/ping`
+   - **Plan:** use `starter` or higher — Chromium needs more memory than the free tier.
+3. Set environment variables:
 
 ```text
-Runtime: Go
-Build Command: go build -tags netgo -ldflags "-s -w" -o app .
-Start Command: ./app
-Health Check Path: /ping
-```
-
-5. Set environment variables:
-
-```text
-GIN_MODE=release
+APP_ENV=release
+DB_DRIVER=postgres
 DB_HOST=<Render Postgres host>
-DB_PORT=<Render Postgres port, usually 5432>
-DB_USER=<Render Postgres user>
-DB_PASSWORD=<Render Postgres password>
-DB_NAME=<Render Postgres database>
+DB_PORT=5432
+DB_USER=<user>
+DB_PASSWORD=<password>
+DB_NAME=<database>
 DB_SSLMODE=require
-JWT_SECRET=<generate at least 32 random characters>
-GEMINI_API_KEY=<your Gemini API key>
-GEMINI_MODEL=gemini-flash-latest
-AI_ALLOW_FALLBACK=false
+JWT_SECRET=<>=32 random chars>            # or let render.yaml generate it
+PDF_OWNER_PASSWORD=<principal master password>   # full PDF access for admin
 ALLOWED_ORIGIN=https://<your-vercel-domain>
 ```
 
-Optional seed variables:
+Optional seed accounts:
 
 ```text
 SEED_ADMIN_PASSWORD=<strong admin password>
 SEED_TEST_PASSWORD=<strong teacher test password>
 ```
 
-6. Deploy and verify:
+4. Deploy and verify: `https://<service>.onrender.com/ping` → `{"message":"pong"}`.
 
-```text
-https://<your-render-service>.onrender.com/ping
-```
+> The Dockerfile installs Chromium and sets `CHROME_PATH=/usr/bin/chromium`.
+> Indic fonts are embedded in the Go binary, so no font packages are required.
 
-Expected response:
+## 3. Deploy the frontend to Vercel
 
-```json
-{"message":"pong"}
-```
+Flutter is not a built-in Vercel framework. Build locally and deploy the static
+output (simplest), or use a GitHub Action that installs Flutter.
 
-## 3. Deploy The Frontend To Vercel
+### Option A: Local build then static deploy
 
-Flutter is not a built-in Vercel framework, so use one of these options.
-
-### Option A: Local Build Then Static Deploy
-
-From `frontend`:
-
-```powershell
+```bash
+cd frontend
 flutter pub get
-flutter build web --release --pwa-strategy=none --dart-define=API_BASE_URL=https://<your-render-service>.onrender.com/api/
-Copy-Item vercel.json build/web/vercel.json
+flutter build web --release --pwa-strategy=none \
+  --dart-define=API_BASE_URL=https://<service>.onrender.com/api/
+cp vercel.json build/web/vercel.json
 cd build/web
 vercel --prod
 ```
 
-When Vercel asks for project settings, deploy the current directory as a static site.
-
-### Option B: Vercel Git Deploy
-
-In Vercel, import the repo and set:
+### Option B: Vercel Git deploy
 
 ```text
 Root Directory: frontend
 Framework Preset: Other
-Build Command: flutter build web --release --pwa-strategy=none --dart-define=API_BASE_URL=https://<your-render-service>.onrender.com/api/
+Build Command: flutter build web --release --pwa-strategy=none --dart-define=API_BASE_URL=https://<service>.onrender.com/api/
 Output Directory: build/web
 Install Command: flutter pub get
 ```
 
-This only works if the Vercel build environment has Flutter available. If it does not, use Option A or a GitHub Action that installs Flutter and deploys `build/web`.
+(Only works if the Vercel build image has Flutter; otherwise use Option A.)
 
-## 4. Update CORS
+## 4. CORS
 
-After Vercel gives you the production frontend URL, return to Render and set:
+After Vercel gives you the production URL, set on Render:
 
 ```text
 ALLOWED_ORIGIN=https://<your-vercel-domain>
 ```
 
-For preview deployments, you can use a comma-separated allowlist:
+Comma-separated allowlist is supported for previews:
 
 ```text
-ALLOWED_ORIGIN=https://app.example.com,https://your-preview.vercel.app
+ALLOWED_ORIGIN=https://app.example.com,https://preview.vercel.app
 ```
 
-Redeploy or restart the Render service after changing env vars.
+Restart the Render service after changing env vars.
 
-## 5. Production Checks
-
-Run these after both deployments:
+## 5. Production smoke checks
 
 ```text
-GET https://<render-service>/ping
-POST https://<render-service>/api/auth/login
-Open https://<vercel-app>
-Login from the Vercel app
-Generate from an uploaded Excel question bank
-Export PDF
+GET  https://<service>/ping
+POST https://<service>/api/auth/login
+Open https://<vercel-app> and sign in
+Generate a paper from an uploaded Excel question bank (try Kannada/Hindi)
+Set a PDF password, then Export PDF and confirm it opens with that password
 ```
 
 ## Notes
 
-- `API_BASE_URL` is compiled into Flutter at build time. Rebuild the frontend whenever the backend URL changes.
-- The backend stores uploaded Excel files on local disk temporarily. This is acceptable for short single-instance tests, but production should use object storage such as S3/R2 or combine upload and generation into one request.
-- Keep `AI_ALLOW_FALLBACK=false` in production so broken AI configuration fails clearly instead of generating local fallback content.
+- `API_BASE_URL` is compiled into Flutter at build time — rebuild the frontend
+  whenever the backend URL changes.
+- Generation and export are stateless and write nothing to local disk
+  (uploads are processed in-memory), which keeps the service horizontally scalable.
+- The principal/admin (`PDF_OWNER_PASSWORD`) can open any exported PDF with full
+  permissions; teachers open with the per-paper password they set.

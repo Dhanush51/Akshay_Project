@@ -50,39 +50,66 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     }
   }
 
-  Future<void> _refreshTextAI(int index, int questionId, String target) async {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text("AI is generating a better $target...")),
+  Future<void> _showPasswordDialog() async {
+    final controller = TextEditingController();
+    await showDialog(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text("PDF Password"),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                "Set the teacher password required to open and print the exported PDF. "
+                "Leave blank to remove protection. The principal (admin) always has full access.",
+                style: TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: controller,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: "Teacher PDF password",
+                  prefixIcon: Icon(Icons.lock_outline),
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text("Cancel"),
+            ),
+            FilledButton(
+              onPressed: () async {
+                try {
+                  await ref.read(apiClientProvider).put(
+                    'papers/${widget.paperId}',
+                    data: {"pdf_password": controller.text.trim()},
+                  );
+                  if (!context.mounted) return;
+                  Navigator.pop(context);
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text("PDF password updated")),
+                    );
+                  }
+                } catch (e) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text("Could not update password: $e")),
+                    );
+                  }
+                }
+              },
+              child: const Text("Save"),
+            ),
+          ],
+        );
+      },
     );
-    try {
-      final res = await ref
-          .read(apiClientProvider)
-          .post(
-            'questions/refresh',
-            data: {
-              "question_id": questionId,
-              "target": target,
-              "instruction": "Make it clearer and more useful for students",
-            },
-          );
-
-      if (!mounted) return;
-      setState(() {
-        if (target == "question") {
-          questions[index]['content_rich_text'] =
-              res.data['question']['content_rich_text'];
-        } else {
-          questions[index]['answer_rich_text'] =
-              res.data['question']['answer_rich_text'];
-        }
-      });
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text("Refresh failed: $e")));
-      }
-    }
   }
 
   Future<void> _deleteSelected() async {
@@ -281,6 +308,12 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       appBar: AppBar(
         title: const Text('Review & Edit Questions'),
         actions: [
+          IconButton(
+            onPressed: _showPasswordDialog,
+            icon: const Icon(Icons.lock_outline),
+            tooltip: "Set PDF password",
+          ),
+          const SizedBox(width: 4),
           TextButton.icon(
             onPressed: _showExportDialog,
             icon: const Icon(Icons.download, color: Colors.white),
@@ -400,25 +433,12 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            "Question",
-                            style: TextStyle(
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.onSurfaceVariant,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.refresh),
-                            tooltip: "AI refresh question",
-                            onPressed: () =>
-                                _refreshTextAI(index, q['id'], 'question'),
-                          ),
-                        ],
+                      Text(
+                        "Question",
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                       if (q['image_base64'] != null &&
                           q['image_base64'].toString().isNotEmpty)
@@ -437,23 +457,12 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                         style: const TextStyle(fontSize: 16),
                       ),
                       const Divider(height: 32),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text(
-                            "Answer Key",
-                            style: TextStyle(
-                              color: Colors.green,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.refresh),
-                            tooltip: "AI refresh answer",
-                            onPressed: () =>
-                                _refreshTextAI(index, q['id'], 'answer'),
-                          ),
-                        ],
+                      const Text(
+                        "Answer Key",
+                        style: TextStyle(
+                          color: Colors.green,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                       Text(
                         (q['answer_rich_text'] ?? '').replaceAll(
@@ -481,6 +490,14 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              const Padding(
+                padding: EdgeInsets.only(bottom: 8),
+                child: Text(
+                  "If a PDF password is set, exported PDFs are AES-256 encrypted. "
+                  "Teachers open with the paper password; the principal has full access.",
+                  style: TextStyle(fontSize: 12, color: Colors.grey),
+                ),
+              ),
               ListTile(
                 leading: const Icon(Icons.picture_as_pdf, color: Colors.red),
                 title: const Text("Question Paper PDF"),
