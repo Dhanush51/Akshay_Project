@@ -85,3 +85,53 @@ func TestFromSyllabusTextProducesCount(t *testing.T) {
 		t.Fatalf("expected 5, got %d", len(got))
 	}
 }
+
+func TestFromSyllabusTextHonorsSectionRules(t *testing.T) {
+	rules := "Section A: 10 MCQ (1 Mark each)\nSection B: 5 Short Answer (2 Marks each)"
+	got := FromSyllabusText("Chapters: Geometry, Algebra, Trigonometry", Criteria{
+		Subject:     "Math",
+		ClassLevel:  "Class 10",
+		Count:       15,
+		Thresholds:  rules,
+		BloomLevels: "Understanding, Applying",
+	})
+	if len(got) != 15 {
+		t.Fatalf("expected 15, got %d", len(got))
+	}
+	for i := 0; i < 10; i++ {
+		if got[i].Type != "Section A: MCQ" || got[i].Marks != 1 {
+			t.Fatalf("question %d should be Section A MCQ worth 1 mark: %+v", i+1, got[i])
+		}
+	}
+	for i := 10; i < 15; i++ {
+		if got[i].Type != "Section B: Short Answer" || got[i].Marks != 2 {
+			t.Fatalf("question %d should be Section B Short Answer worth 2 marks: %+v", i+1, got[i])
+		}
+	}
+}
+
+func TestSelectHonorsSectionRules(t *testing.T) {
+	rows := []Row{
+		{Question: "MCQ 1", Type: "MCQ", Marks: 1, Answer: "A"},
+		{Question: "MCQ 2", Type: "Multiple Choice", Marks: 1, Answer: "B"},
+		{Question: "Short 1", Type: "Short Answer", Marks: 2, Answer: "Step 1"},
+		{Question: "Short 2", Type: "Short Answer", Marks: 2, Answer: "Step 2"},
+	}
+	got := Select(rows, Criteria{
+		Subject:    "Math",
+		Count:      4,
+		Thresholds: "Section A: 2 MCQ (1 Mark each)\nSection B: 2 Short Answer (2 Marks each)",
+	})
+	if len(got) != 4 {
+		t.Fatalf("expected 4, got %d", len(got))
+	}
+	if got[0].Type != "Section A: MCQ" || got[1].Type != "Section A: MCQ" {
+		t.Fatalf("expected first section to be MCQ: %+v", got[:2])
+	}
+	if got[2].Type != "Section B: Short Answer" || got[3].Type != "Section B: Short Answer" {
+		t.Fatalf("expected second section to be short answer: %+v", got[2:])
+	}
+	if got[0].Marks != 1 || got[1].Marks != 1 || got[2].Marks != 2 || got[3].Marks != 2 {
+		t.Fatalf("marks did not follow rules: %+v", got)
+	}
+}

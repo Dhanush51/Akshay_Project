@@ -21,10 +21,25 @@ type Criteria struct {
 }
 
 var (
-	marksTokenRe = regexp.MustCompile(`\d+(?:\.\d+)?`)
-	marksHintRe  = regexp.MustCompile(`(?i)(\d+)\s*marks?`)
-	digitsRe     = regexp.MustCompile(`\d+`)
+	marksTokenRe  = regexp.MustCompile(`\d+(?:\.\d+)?`)
+	marksHintRe   = regexp.MustCompile(`(?i)(\d+)\s*marks?`)
+	sectionRuleRe = regexp.MustCompile(`(?i)^\s*(?:(section\s+[[:alnum:]]+)\s*:)?\s*(\d+)\s+([^()]+?)(?:\s*\(\s*(\d+)\s*marks?(?:\s+each)?\s*\))?\s*$`)
+	digitsRe      = regexp.MustCompile(`\d+`)
 )
+
+type sectionRule struct {
+	Name         string
+	QuestionType string
+	Count        int
+	Marks        int
+}
+
+func (r sectionRule) title() string {
+	if r.Name == "" {
+		return r.QuestionType
+	}
+	return r.Name + ": " + r.QuestionType
+}
 
 // Select applies the rules to the parsed bank and returns ready-to-store
 // questions. It is pure and deterministic: identical inputs yield identical,
@@ -33,6 +48,10 @@ func Select(rows []Row, c Criteria) []domain.Question {
 	if c.Count <= 0 {
 		c.Count = 10
 	}
+	if rules := sectionRulesFromThresholds(c.Thresholds, c.Count); len(rules) > 0 {
+		return selectByRules(rows, c, rules)
+	}
+
 	defaultMarks := marksFromThresholds(c.Thresholds)
 	blooms := splitCSV(c.BloomLevels)
 	if len(blooms) == 0 {
@@ -67,16 +86,7 @@ func Select(rows []Row, c Criteria) []domain.Question {
 			difficulty = defaultDifficulty(c.Difficulty)
 		}
 
-		out = append(out, domain.Question{
-			ContentRichText: r.Question,
-			AnswerRichText:  answer,
-			Type:            typ,
-			BloomLevel:      blooms[len(out)%len(blooms)],
-			Difficulty:      difficulty,
-			OBEMapping:      fmt.Sprintf("CO%d", (len(out)%4)+1),
-			Marks:           marks,
-			ImageBase64:     r.ImageBase64,
-		})
+		out = append(out, questionFromRow(r, typ, marks, answer, difficulty, blooms[len(out)%len(blooms)], len(out)))
 		if len(out) >= c.Count {
 			break
 		}
@@ -92,7 +102,6 @@ func FromSyllabusText(text string, c Criteria) []domain.Question {
 		c.Count = 10
 	}
 	topics := extractTopics(text, c.Subject)
-	marks := marksFromThresholds(c.Thresholds)
 	blooms := splitCSV(c.BloomLevels)
 	if len(blooms) == 0 {
 		blooms = []string{"Understanding"}
@@ -102,6 +111,11 @@ func FromSyllabusText(text string, c Criteria) []domain.Question {
 		class = "the selected class"
 	}
 
+	if rules := sectionRulesFromThresholds(c.Thresholds, c.Count); len(rules) > 0 {
+		return syllabusQuestionsFromRules(topics, c.Subject, class, c, rules, blooms)
+	}
+
+	marks := marksFromThresholds(c.Thresholds)
 	out := make([]domain.Question, 0, c.Count)
 	for i := 0; i < c.Count; i++ {
 		topic := topics[i%len(topics)]
@@ -116,6 +130,172 @@ func FromSyllabusText(text string, c Criteria) []domain.Question {
 		})
 	}
 	return out
+}
+
+func selectByRules(rows []Row, c Criteria, rules []sectionRule) []domain.Question {
+	blooms := splitCSV(c.BloomLevels)
+	if len(blooms) == 0 {
+		blooms = []string{"Understanding"}
+	}
+	wantDifficulty := normalizedFilter(c.Difficulty)
+	used := make([]bool, len(rows))
+	out := make([]domain.Question, 0, c.Count)
+
+	for _, rule := range rules {
+		needed := rule.Count
+		for _, match := range []func(Row) bool{
+			func(r Row) bool { return typeMatches(r.Type, rule.QuestionType) && marksMatch(r.Marks, rule.Marks) },
+			func(r Row) bool { return typeMatches(r.Type, rule.QuestionType) },
+			func(r Row) bool { return marksMatch(r.Marks, rule.Marks) },
+			func(Row) bool { return true },
+		} {
+			for i, row := range rows {
+				if needed == 0 {
+					break
+				}
+				if used[i] || !match(row) || !difficultyMatches(row.Difficulty, wantDifficulty) {
+					continue
+				}
+				used[i] = true
+				answer := row.Answer
+				if strings.TrimSpace(answer) == "" {
+					answer = "Answer not provided in the uploaded question bank."
+				}
+				difficulty := row.Difficulty
+				if difficulty == "" {
+					difficulty = defaultDifficulty(c.Difficulty)
+				}
+				out = append(out, questionFromRow(row, rule.title(), rule.Marks, answer, difficulty, blooms[len(out)%len(blooms)], len(out)))
+				needed--
+			}
+			if needed == 0 {
+				break
+			}
+		}
+	}
+	return out
+}
+
+func questionFromRow(row Row, typ string, marks int, answer, difficulty, bloom string, index int) domain.Question {
+	return domain.Question{
+		ContentRichText: row.Question,
+		AnswerRichText:  answer,
+		Type:            typ,
+		BloomLevel:      bloom,
+		Difficulty:      difficulty,
+		OBEMapping:      fmt.Sprintf("CO%d", (index%4)+1),
+		Marks:           marks,
+		ImageBase64:     row.ImageBase64,
+	}
+}
+
+func syllabusQuestionsFromRules(topics []string, subject, class string, c Criteria, rules []sectionRule, blooms []string) []domain.Question {
+	total := 0
+	for _, rule := range rules {
+		total += rule.Count
+	}
+	out := make([]domain.Question, 0, total)
+	for _, rule := range rules {
+		for i := 0; i < rule.Count; i++ {
+			topic := topics[len(out)%len(topics)]
+			out = append(out, domain.Question{
+				ContentRichText: syllabusQuestionText(rule.QuestionType, topic, subject, class),
+				AnswerRichText:  syllabusAnswerText(rule.QuestionType, topic, subject),
+				Type:            rule.title(),
+				BloomLevel:      blooms[len(out)%len(blooms)],
+				Difficulty:      defaultDifficulty(c.Difficulty),
+				OBEMapping:      fmt.Sprintf("CO%d", (len(out)%4)+1),
+				Marks:           rule.Marks,
+			})
+		}
+	}
+	return out
+}
+
+func syllabusQuestionText(questionType, topic, subject, class string) string {
+	switch {
+	case isMCQ(questionType):
+		return fmt.Sprintf("Choose the correct option: Which statement best describes %s in %s for %s?", topic, subject, class)
+	case strings.Contains(normalize(questionType), "fill"):
+		return fmt.Sprintf("Fill in the blank with the correct term related to %s in %s.", topic, subject)
+	default:
+		return fmt.Sprintf("Explain %s in the context of %s for %s.", topic, subject, class)
+	}
+}
+
+func syllabusAnswerText(questionType, topic, subject string) string {
+	switch {
+	case isMCQ(questionType):
+		return fmt.Sprintf("The correct option should accurately describe %s and its role in %s.", topic, subject)
+	case strings.Contains(normalize(questionType), "fill"):
+		return fmt.Sprintf("The blank should be filled with the key term that correctly matches %s.", topic)
+	default:
+		return fmt.Sprintf("A complete answer should define %s, connect it to %s, and include a clear example from the syllabus.", topic, subject)
+	}
+}
+
+func sectionRulesFromThresholds(thresholds string, limit int) []sectionRule {
+	var rules []sectionRule
+	total := 0
+	for _, line := range regexp.MustCompile(`[\r\n;]+`).Split(thresholds, -1) {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		m := sectionRuleRe.FindStringSubmatch(line)
+		if len(m) != 5 {
+			continue
+		}
+		count, err := strconv.Atoi(m[2])
+		if err != nil || count <= 0 {
+			continue
+		}
+		if limit > 0 && total+count > limit {
+			count = limit - total
+		}
+		if count <= 0 {
+			break
+		}
+		marks := 1
+		if m[4] != "" {
+			if parsed, err := strconv.Atoi(m[4]); err == nil && parsed > 0 {
+				marks = parsed
+			}
+		}
+		rules = append(rules, sectionRule{
+			Name:         strings.TrimSpace(m[1]),
+			QuestionType: strings.TrimSpace(m[3]),
+			Count:        count,
+			Marks:        marks,
+		})
+		total += count
+	}
+	return rules
+}
+
+func difficultyMatches(actual, wanted string) bool {
+	return wanted == "" || actual == "" || normalize(actual) == wanted
+}
+
+func marksMatch(actual, wanted int) bool {
+	return actual > 0 && actual == wanted
+}
+
+func typeMatches(actual, wanted string) bool {
+	a := normalize(actual)
+	w := normalize(wanted)
+	if a == "" || w == "" {
+		return false
+	}
+	if isMCQ(a) && isMCQ(w) {
+		return true
+	}
+	return strings.Contains(a, w) || strings.Contains(w, a)
+}
+
+func isMCQ(v string) bool {
+	n := normalize(v)
+	return strings.Contains(n, "mcq") || strings.Contains(n, "multiple choice") || strings.Contains(n, "objective")
 }
 
 func normalizedFilter(v string) string {

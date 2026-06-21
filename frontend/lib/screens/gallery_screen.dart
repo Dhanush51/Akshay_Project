@@ -28,7 +28,7 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen> {
       return;
     }
     try {
-      final res = await api.get('templates/');
+      final res = await api.get('templates');
       if (!mounted) return;
       setState(() {
         _templates = res.data ?? [];

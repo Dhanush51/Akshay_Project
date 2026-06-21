@@ -18,6 +18,7 @@ class EditorScreen extends ConsumerStatefulWidget {
 class _EditorScreenState extends ConsumerState<EditorScreen> {
   List<dynamic> questions = [];
   bool isLoading = true;
+  String? _activeExportLabel;
 
   @override
   void initState() {
@@ -138,16 +139,41 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     String path,
     String filename,
     String contentType,
+    String label,
   ) async {
+    if (_activeExportLabel != null) return;
+    setState(() => _activeExportLabel = label);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text("Preparing $label. This may take a few seconds."),
+          duration: const Duration(seconds: 6),
+        ),
+      );
+
     try {
       final res = await ref.read(apiClientProvider).download(path);
       final bytes = Uint8List.fromList(res.data ?? const []);
       downloadBytes(bytes, filename, contentType);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text("Download started: $filename"),
+            backgroundColor: Colors.green.shade700,
+          ),
+        );
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text("Export failed: $e")));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _activeExportLabel = null);
       }
     }
   }
@@ -315,9 +341,21 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
           ),
           const SizedBox(width: 4),
           TextButton.icon(
-            onPressed: _showExportDialog,
-            icon: const Icon(Icons.download, color: Colors.white),
-            label: const Text("Export", style: TextStyle(color: Colors.white)),
+            onPressed: _activeExportLabel == null ? _showExportDialog : null,
+            icon: _activeExportLabel == null
+                ? const Icon(Icons.download, color: Colors.white)
+                : const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  ),
+            label: Text(
+              _activeExportLabel == null ? "Export" : "Preparing...",
+              style: const TextStyle(color: Colors.white),
+            ),
             style: TextButton.styleFrom(backgroundColor: Colors.green.shade700),
           ),
           const SizedBox(width: 16),
@@ -508,6 +546,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                     'export/pdf/${widget.paperId}',
                     'question_paper_${widget.paperId}.pdf',
                     'application/pdf',
+                    'question paper PDF',
                   );
                 },
               ),
@@ -521,6 +560,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                     'export/pdf/${widget.paperId}?mode=answer_key',
                     'answer_key_${widget.paperId}.pdf',
                     'application/pdf',
+                    'answer key PDF',
                   );
                 },
               ),
@@ -534,6 +574,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                     'export/excel/${widget.paperId}',
                     'question_bank_${widget.paperId}.xlsx',
                     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                    'question bank Excel',
                   );
                 },
               ),
