@@ -4,6 +4,7 @@ package handler
 
 import (
 	"errors"
+	"log"
 	"net/http"
 
 	"github.com/akshay/obe-backend/internal/domain"
@@ -37,6 +38,7 @@ func fail(c *gin.Context, err error) {
 	case errors.Is(err, domain.ErrNoQuestions):
 		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "No matching questions were produced. Add more syllabus detail or upload a matching question bank."})
 	default:
+		log.Printf("internal handler error method=%s path=%s error=%v", c.Request.Method, c.FullPath(), err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Something went wrong. Please try again."})
 	}
 }

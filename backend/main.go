@@ -57,6 +57,17 @@ func main() {
 
 	// Security + PDF infrastructure.
 	tokens := security.NewTokenManager(cfg.JWTSecret, cfg.JWTTTL)
+	if cfg.ChromePath != "" {
+		if st, err := os.Stat(cfg.ChromePath); err != nil {
+			log.Printf("warning: CHROME_PATH=%q is not usable: %v", cfg.ChromePath, err)
+		} else if st.IsDir() {
+			log.Printf("warning: CHROME_PATH=%q points to a directory", cfg.ChromePath)
+		} else {
+			log.Printf("chromium configured at %s", cfg.ChromePath)
+		}
+	} else {
+		log.Printf("CHROME_PATH is empty; chromedp will try to auto-detect a browser")
+	}
 	renderer := pdf.NewChromiumRenderer(cfg.ChromePath)
 	encryptor := pdf.NewEncryptor()
 
