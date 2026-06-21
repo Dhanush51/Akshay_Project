@@ -9,6 +9,10 @@ final apiClientProvider = Provider<ApiClient>((ref) {
 class ApiClient {
   late Dio dio;
 
+  static const Duration _defaultConnectTimeout = Duration(seconds: 30);
+  static const Duration _downloadConnectTimeout = Duration(minutes: 2);
+  static const Duration _receiveTimeout = Duration(minutes: 5);
+
   static const String baseUrl = String.fromEnvironment(
     'API_BASE_URL',
     defaultValue: 'http://localhost:8080/api/',
@@ -18,8 +22,8 @@ class ApiClient {
     dio = Dio(
       BaseOptions(
         baseUrl: baseUrl,
-        connectTimeout: const Duration(seconds: 30),
-        receiveTimeout: const Duration(minutes: 5),
+        connectTimeout: _defaultConnectTimeout,
+        receiveTimeout: _receiveTimeout,
         headers: const {'Accept': 'application/json'},
       ),
     );
@@ -72,7 +76,11 @@ class ApiClient {
   Future<Response<List<int>>> download(String path) {
     return dio.get<List<int>>(
       path,
-      options: Options(responseType: ResponseType.bytes),
+      options: Options(
+        responseType: ResponseType.bytes,
+        connectTimeout: _downloadConnectTimeout,
+        receiveTimeout: _receiveTimeout,
+      ),
     );
   }
 }

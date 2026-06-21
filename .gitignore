@@ -4,9 +4,14 @@ backend/.env
 
 # Build artifacts
 frontend/build/
+backend/app
+backend/obe-backend
 backend/obe-backend.exe
 backend/obe-backend.exe~
-backend/app
+
+# Local databases (SQLite dev)
+backend/*.db
+backend/*.sqlite
 
 # Local caches and tool state
 frontend/.dart_tool/
@@ -22,5 +27,6 @@ backend/*.pdf
 # IDE/OS
 .idea/
 *.iml
+.vscode/
 .DS_Store
 Thumbs.db

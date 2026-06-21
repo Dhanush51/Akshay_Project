@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="{{.Doc.Language}}">
+<head>
+<meta charset="utf-8">
+<style>
+{{.FontCSS}}
+*{margin:0;padding:0;box-sizing:border-box;}
+@page{size:A4;margin:18mm 16mm;}
+body{font-family:'NotoSans','NotoKannada','NotoDevanagari',sans-serif;color:#111;font-size:11pt;line-height:1.55;}
+.hdr{text-align:center;border-bottom:2px solid #111;padding-bottom:8px;margin-bottom:14px;}
+.hdr h1{font-size:15pt;letter-spacing:.5px;}
+.hdr h2{font-size:13pt;font-weight:700;margin-top:3px;}
+.meta{display:flex;justify-content:space-between;font-weight:700;font-size:10.5pt;margin:8px 0;}
+.name{text-align:center;margin:8px 0 4px;}
+.sec{font-weight:700;font-size:12pt;margin:16px 0 8px;display:flex;justify-content:space-between;align-items:flex-end;border-bottom:1px solid #999;padding-bottom:3px;gap:12px;}
+.sec .marks{font-weight:700;white-space:nowrap;}
+ol{padding-left:26px;}
+li{margin:7px 0;}
+li .ans{display:block;margin-top:4px;color:#137333;font-size:10.5pt;}
+li img{display:block;margin:8px 0;max-height:55mm;max-width:80mm;}
+.foot{margin-top:26px;border-top:1px solid #bbb;padding-top:6px;font-size:8.5pt;color:#666;text-align:center;font-style:italic;}
+</style>
+</head>
+<body>
+<div class="hdr">
+  <h1>{{.Doc.Title}}</h1>
+  {{if .Doc.InstitutionName}}<h2>{{.Doc.InstitutionName}}</h2>{{end}}
+</div>
+{{if not .Doc.IsAnswerKey}}
+<div class="meta"><span>{{.Doc.Subject}}</span><span>{{.Doc.MarksLabel}}</span></div>
+<div class="meta"><span>{{.Doc.Grade}}</span><span>{{.Doc.TimeLabel}}</span></div>
+<div class="name">NAME: _______________________</div>
+{{end}}
+
+{{range .Doc.Sections}}
+<div class="sec"><span>{{.Roman}}. {{.Title}}</span>{{if .MarksLabel}}<span class="marks">{{.MarksLabel}}</span>{{end}}</div>
+<ol>
+{{range .Items}}
+  <li>{{.Text}}{{if .ImageBase64}}<img src="data:image/png;base64,{{.ImageBase64}}" alt="">{{end}}{{if .Answer}}<span class="ans">{{.Answer}}</span>{{end}}</li>
+{{end}}
+</ol>
+{{end}}
+
+{{if .Doc.BloomSummary}}<div class="foot">{{.Doc.BloomSummary}}</div>{{end}}
+</body>
+</html>

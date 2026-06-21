@@ -1,0 +1,16 @@
+# Local artifacts and state that must never enter the image.
+*.db
+*.sqlite
+*.pdf
+*.exe
+.env
+.env.*
+obe_dev.db
+uploads/
+.gocache/
+
+# VCS / editor noise
+.git/
+.idea/
+*.iml
+.DS_Store

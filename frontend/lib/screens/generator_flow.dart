@@ -7,6 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/services/api_client.dart';
 import 'package:dio/dio.dart';
 
+/// GeneratorFlowScreen collects exam settings and generates a paper in a single
+/// stateless request. Generation is fully deterministic on the backend (no AI):
+/// questions are selected from the uploaded Excel bank or syllabus text.
 class GeneratorFlowScreen extends ConsumerStatefulWidget {
   const GeneratorFlowScreen({super.key});
 
@@ -19,11 +22,13 @@ class _GeneratorFlowScreenState extends ConsumerState<GeneratorFlowScreen> {
   int _currentStep = 0;
   final _formKey = GlobalKey<FormState>();
 
-  // Controllers for Form
   final _examNameController = TextEditingController(text: "Term Examination");
+  final _institutionController = TextEditingController();
   final _subjectController = TextEditingController(text: "Mathematics");
   final _countController = TextEditingController(text: "15");
+  final _passwordController = TextEditingController();
   String _selectedClass = "Class 10";
+  String _selectedLanguage = "English";
 
   final _thresholdController = TextEditingController(
     text:
@@ -40,6 +45,8 @@ class _GeneratorFlowScreenState extends ConsumerState<GeneratorFlowScreen> {
     "Creating",
   ];
   final List<String> _selectedBloomLevels = ["Understanding", "Applying"];
+
+  static const List<String> _languages = ["English", "Kannada", "Hindi"];
 
   bool isGenerating = false;
   String? _selectedFileName;
@@ -74,8 +81,10 @@ class _GeneratorFlowScreenState extends ConsumerState<GeneratorFlowScreen> {
   @override
   void dispose() {
     _examNameController.dispose();
+    _institutionController.dispose();
     _subjectController.dispose();
     _countController.dispose();
+    _passwordController.dispose();
     _thresholdController.dispose();
     _syllabusController.dispose();
     super.dispose();
@@ -129,10 +138,10 @@ class _GeneratorFlowScreenState extends ConsumerState<GeneratorFlowScreen> {
                             )
                           : Icon(
                               isLastStep
-                                  ? Icons.auto_awesome
+                                  ? Icons.description
                                   : Icons.arrow_forward,
                             ),
-                      label: Text(isLastStep ? 'Generate via AI' : 'Continue'),
+                      label: Text(isLastStep ? 'Generate Paper' : 'Continue'),
                     ),
                     const SizedBox(width: 16),
                     if (_currentStep > 0 && !isGenerating)
@@ -163,7 +172,7 @@ class _GeneratorFlowScreenState extends ConsumerState<GeneratorFlowScreen> {
               ),
               Step(
                 title: const Text(
-                  'Source Content',
+                  'Source & Security',
                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                 ),
                 isActive: _currentStep >= 2,
@@ -183,21 +192,19 @@ class _GeneratorFlowScreenState extends ConsumerState<GeneratorFlowScreen> {
     if (_currentStep == 1) {
       final count = int.tryParse(_countController.text.trim());
       if (count == null || count < 1 || count > 50) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text("Question count must be between 1 and 50"),
-          ),
-        );
+        _snack("Question count must be between 1 and 50");
         return false;
       }
       if (_selectedBloomLevels.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("Select at least one Bloom level")),
-        );
+        _snack("Select at least one Bloom level");
         return false;
       }
     }
     return true;
+  }
+
+  void _snack(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 
   Widget _buildExamDetailsForm() {
@@ -212,6 +219,14 @@ class _GeneratorFlowScreenState extends ConsumerState<GeneratorFlowScreen> {
                 : null,
             decoration: const InputDecoration(
               labelText: 'Exam Name',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 16),
+          TextFormField(
+            controller: _institutionController,
+            decoration: const InputDecoration(
+              labelText: 'Institution Name (printed on the paper)',
               border: OutlineInputBorder(),
             ),
           ),
@@ -248,6 +263,19 @@ class _GeneratorFlowScreenState extends ConsumerState<GeneratorFlowScreen> {
               ),
             ],
           ),
+          const SizedBox(height: 16),
+          DropdownButtonFormField<String>(
+            initialValue: _selectedLanguage,
+            decoration: const InputDecoration(
+              labelText: 'Paper Language',
+              helperText: 'Headers are localised; Kannada/Hindi render natively',
+              border: OutlineInputBorder(),
+            ),
+            items: _languages
+                .map((l) => DropdownMenuItem(value: l, child: Text(l)))
+                .toList(),
+            onChanged: (v) => setState(() => _selectedLanguage = v!),
+          ),
         ],
       ),
     );
@@ -270,7 +298,7 @@ class _GeneratorFlowScreenState extends ConsumerState<GeneratorFlowScreen> {
             decoration: const InputDecoration(
               labelText: 'Maximum Questions',
               border: OutlineInputBorder(),
-              helperText: 'The backend enforces this upper bound.',
+              helperText: 'The backend enforces this upper bound (max 50).',
             ),
           ),
           const SizedBox(height: 16),
@@ -354,6 +382,23 @@ class _GeneratorFlowScreenState extends ConsumerState<GeneratorFlowScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
             ),
           ),
+          const SizedBox(height: 24),
+          const Text(
+            "PDF Protection (optional)",
+            style: TextStyle(fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 8),
+          TextFormField(
+            controller: _passwordController,
+            obscureText: true,
+            decoration: const InputDecoration(
+              labelText: 'Teacher PDF password',
+              helperText:
+                  'Required to open/print the exported PDF. Leave blank for an unprotected file. The principal (admin) always has full access.',
+              prefixIcon: Icon(Icons.lock_outline),
+              border: OutlineInputBorder(),
+            ),
+          ),
         ],
       ),
     );
@@ -362,56 +407,56 @@ class _GeneratorFlowScreenState extends ConsumerState<GeneratorFlowScreen> {
   void _generatePaper() async {
     if (!_validateCurrentStep()) return;
     if (_syllabusController.text.trim().isEmpty && _selectedFileBytes == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text("Add syllabus text or upload an Excel question bank"),
-        ),
-      );
+      _snack("Add syllabus text or upload an Excel question bank");
       return;
     }
     setState(() => isGenerating = true);
 
     try {
       final api = ref.read(apiClientProvider);
-      String generatedFilePath = "";
-
-      if (_selectedFileBytes != null) {
-        FormData formData = FormData.fromMap({
-          "file": MultipartFile.fromBytes(
-            _selectedFileBytes!,
-            filename: _selectedFileName ?? "upload.xlsx",
-          ),
-        });
-        final uploadRes = await api.post('generate/upload', data: formData);
-        generatedFilePath = uploadRes.data['file_path'] ?? "";
-      }
-
       final count = int.tryParse(_countController.text.trim()) ?? 10;
 
-      final genPayload = {
+      // Single stateless multipart request: upload + generation together.
+      final form = <String, dynamic>{
         "exam_name": _examNameController.text.trim(),
+        "institution_name": _institutionController.text.trim(),
         "class_level": _selectedClass,
         "subject": _subjectController.text.trim(),
         "thresholds": _thresholdController.text.trim(),
         "syllabus_text": _syllabusController.text.trim(),
-        "file_path": generatedFilePath,
         "bloom_levels": _selectedBloomLevels.isEmpty
             ? "Understanding"
             : _selectedBloomLevels.join(", "),
-        "difficulty": "Medium",
-        "language": "English",
-        "type": "Mixed / Custom",
-        "count": count,
+        "difficulty": "Mixed",
+        "language": _selectedLanguage,
+        "type": "Mixed",
+        "count": count.toString(),
       };
+      if (_selectedFileBytes != null) {
+        form["file"] = MultipartFile.fromBytes(
+          _selectedFileBytes!,
+          filename: _selectedFileName ?? "upload.xlsx",
+        );
+      }
 
-      final res = await api.post('generate/questions', data: genPayload);
-      final paperId = res.data['paper']?['id']?.toString();
+      final res = await api.post(
+        'generate/questions',
+        data: FormData.fromMap(form),
+      );
+      final paperId = res.data['paper']?['id'];
+
+      if (paperId == null) {
+        throw Exception("Backend did not return a paper id");
+      }
+
+      // Persist the optional PDF password on the paper.
+      final pwd = _passwordController.text.trim();
+      if (pwd.isNotEmpty) {
+        await api.put('papers/$paperId', data: {"pdf_password": pwd});
+      }
 
       if (mounted) {
         setState(() => isGenerating = false);
-        if (paperId == null) {
-          throw Exception("Backend did not return a paper id");
-        }
         context.go('/editor/$paperId');
       }
     } catch (e) {
